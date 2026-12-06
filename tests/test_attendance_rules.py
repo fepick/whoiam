@@ -69,7 +69,10 @@ def test_overlapping_exclusions_manual_breaks_and_overtime_history(
     )
     assert attendance.summary()["today_minutes"] == 570
     attendance.save_rules({"enabled": True})
-    assert attendance.summary()["today_minutes"] == 490
+    summary = attendance.summary()
+    assert summary["today_minutes"] == 490
+    assert summary["today_break_minutes"] == 90
+    assert summary["daily"][4]["break_minutes"] == 90
     attendance.set_overtime({"id": session["id"], "overtime": True})
     assert attendance.summary()["today_minutes"] == 510
     assert attendance.history()[0]["overtime"] is False
@@ -81,6 +84,20 @@ def test_overlapping_exclusions_manual_breaks_and_overtime_history(
         {"enabled": True, "lunch_start": "07:30", "lunch_end": "08:30"}
     )
     assert attendance.summary()["today_minutes"] == 480
+
+
+def test_active_break_is_split_at_seoul_midnight(store: EncryptedStore) -> None:
+    now = [moment("2026-11-04T23:00:00+09:00")]
+    attendance = Attendance(store, lambda: now[0])
+    attendance.event("start")
+    now[0] = moment("2026-11-04T23:40:00+09:00")
+    attendance.event("break_start")
+    now[0] = moment("2026-11-05T00:15:00+09:00")
+    summary = attendance.summary()
+    assert summary["today_minutes"] == 0
+    assert summary["today_break_minutes"] == 15
+    assert summary["daily"][2]["break_minutes"] == 20
+    assert summary["daily"][2]["minutes"] == 40
 
 
 def test_cross_midnight_week_and_active_clock_record(store: EncryptedStore) -> None:

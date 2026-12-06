@@ -454,9 +454,36 @@ function materialsView() {
   return `${header('PURCHASES & INVENTORY','물품 관리','구매부터 사용까지, 물품의 흐름을 기록하세요.')}<div class="toolbar"><div class="tabs"><button data-material="purchases" class="${state.materialTab==='purchases'?'active':''}">구매</button><button data-material="stock" class="${state.materialTab==='stock'?'active':''}">재고</button></div>${state.materialTab==='purchases'?button('new-order','＋ 구매 등록','','button-primary'):''}</div>${state.materialTab==='stock'?stockView():purchasesView()}`;
 }
 
+function attendanceChart(attendance) {
+  const rows = attendance.daily.map(row => ({...row, breakMinutes: row.break_minutes ?? 0}));
+  const scale = Math.max(720, ...rows.map(row => row.minutes + row.breakMinutes));
+  const compactTime = minutes => `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
+  const days = ['월','화','수','목','금','토','일'];
+  return `<section class="card attendance-chart"><div class="card-heading"><h2>오늘의 근무</h2>
+    <div class="attendance-chart-today"><span>근무 ${duration(attendance.today_minutes)}</span>
+      <span>휴게 ${duration(attendance.today_break_minutes ?? 0)}</span></div></div>
+    <ul class="attendance-chart-legend" aria-label="그래프 범례"><li>근무</li><li>휴게</li></ul>
+    <ul class="week-bars" aria-label="요일별 근무시간과 휴게시간">
+      ${rows.map((row, index) => {
+        const label = `${row.date} ${days[index]}요일 · 근무 ${duration(row.minutes)} · 휴게 ${duration(row.breakMinutes)}`;
+        return `<li class="week-bar ${row.date === data.today ? 'current' : ''}" aria-label="${esc(label)}" title="${esc(label)}">
+          <div class="week-plot" aria-hidden="true">
+            <span class="week-rest-bar" style="height:${row.breakMinutes / scale * 100}%"></span>
+            <span class="week-work-bar" style="height:${row.minutes / scale * 100}%"></span>
+          </div>
+          <div class="week-bar-values" aria-hidden="true">
+            <strong>${days[index]}</strong><span>${compactTime(row.minutes)}</span><span>${compactTime(row.breakMinutes)}</span>
+          </div>
+        </li>`;
+      }).join('')}
+    </ul>
+    <div class="row-actions">${button('manual-time','근무 수동 입력')}${button('attendance-history','변경 이력')}${button('payroll','급여 대조')}</div>
+  </section>`;
+}
+
 function timeView() {
   const a = data.attendance;
-  return `<div class="records-grid">${weeklyCard()}<section class="card"><div class="card-heading"><h2>오늘의 근무</h2><span>${duration(a.today_minutes)}</span></div><div class="week-bars">${a.daily.map((row,index)=>`<div class="week-bar ${row.date===data.today?'current':''}"><span class="bar-label">${(row.minutes/60).toFixed(1)}h</span><div class="bar" style="height:${Math.min(100,row.minutes/720*100)}%"></div></div>`).join('')}</div><div class="week-days">${['월','화','수','목','금','토','일'].map(label=>`<span>${label}</span>`).join('')}</div><div class="row-actions">${button('manual-time','근무 수동 입력')}${button('attendance-history','변경 이력')}${button('payroll','급여 대조')}</div></section></div><section class="card wide-card"><div class="card-heading"><h2>출퇴근 기록</h2><span class="subtle-label">${data.attendance_rules?.enabled?'설정한 제외 구간과 직접 입력한 휴게를 합쳐 차감':'휴게는 명시적으로 입력한 구간만 차감'}</span></div>${data.sessions.map(session=>`<div class="timeline-item"><div><strong>${esc(localTime(session.start))} → ${session.end?esc(localTime(session.end)):'근무 중'}</strong><small>${session.source==='manual'?'수동 입력':'출퇴근 기록'} · ${session.overtime?'야근':'일반'} · 휴게 ${session.breaks.length}구간 · 정정 ${session.corrections.length}회</small></div><div class="row-actions">${button('toggle-overtime',session.overtime?'야근 해제':'야근 지정',session.id)}${button('correct-time','정정',session.id)}</div></div>`).join('')||empty('출근을 기록하면 이곳에 표시됩니다.')}</section><section class="card wide-card"><div class="card-heading"><h2>급여 입금 대조</h2>${button('payroll','월별 입력')}</div>${data.payroll.map(row=>`<div class="timeline-item"><span>${esc(row.month)}</span><div><strong>예상 ${money(row.expected_net)} / 입금 ${row.received_net===null?'미확인':money(row.received_net)}</strong><small>${row.difference===null?'입금 확인 대기':`차이 ${money(row.difference)}`} · ${esc(row.note)}</small></div>${button('payroll','수정',row.month)}</div>`).join('')||empty('예상 실수령액과 실제 입금액을 직접 입력해 비교하세요.')}</section>`;
+  return `<div class="records-grid">${weeklyCard()}${attendanceChart(a)}</div><section class="card wide-card"><div class="card-heading"><h2>출퇴근 기록</h2><span class="subtle-label">${data.attendance_rules?.enabled?'설정한 제외 구간과 직접 입력한 휴게를 합쳐 차감':'휴게는 명시적으로 입력한 구간만 차감'}</span></div>${data.sessions.map(session=>`<div class="timeline-item"><div><strong>${esc(localTime(session.start))} → ${session.end?esc(localTime(session.end)):'근무 중'}</strong><small>${session.source==='manual'?'수동 입력':'출퇴근 기록'} · ${session.overtime?'야근':'일반'} · 휴게 ${session.breaks.length}구간 · 정정 ${session.corrections.length}회</small></div><div class="row-actions">${button('toggle-overtime',session.overtime?'야근 해제':'야근 지정',session.id)}${button('correct-time','정정',session.id)}</div></div>`).join('')||empty('출근을 기록하면 이곳에 표시됩니다.')}</section><section class="card wide-card"><div class="card-heading"><h2>급여 입금 대조</h2>${button('payroll','월별 입력')}</div>${data.payroll.map(row=>`<div class="timeline-item"><span>${esc(row.month)}</span><div><strong>예상 ${money(row.expected_net)} / 입금 ${row.received_net===null?'미확인':money(row.received_net)}</strong><small>${row.difference===null?'입금 확인 대기':`차이 ${money(row.difference)}`} · ${esc(row.note)}</small></div>${button('payroll','수정',row.month)}</div>`).join('')||empty('예상 실수령액과 실제 입금액을 직접 입력해 비교하세요.')}</section>`;
 }
 
 function reportView() {

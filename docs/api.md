@@ -58,6 +58,10 @@ POST는 같은 Origin, 세션 쿠키, `X-Whoiam-CSRF`, JSON, 요청 크기 상�
 수량·원화 금액·분은 정수입니다. 시각은 ISO 8601 오프셋을 포함하고 날짜는 `YYYY-MM-DD`를 사용합니다.
 보고서 ETA의 편집 값은 한국 시간의 `YYYY-MM-DDTHH:mm`입니다.
 
+### 근무 그래프
+
+`snapshot.attendance`의 `today_break_minutes`와 `daily[].break_minutes`는 출퇴근 구간 안에서 기록한 휴게와 설정된 고정 점심의 합계입니다. 겹치는 구간은 한 번만 합산합니다. 이른 출근과 퇴근 준비를 이유로 제외된 시간은 휴게 합계에 추가하지 않습니다.
+
 ### 월간 달력
 
 `GET /api/calendar?month=YYYY-MM`은 로컬 세션과 잠금 해제가 필요합니다. 한국 시간 기준 월간 근무 합계 `work_minutes`, 월요일이 0인 첫날의 요일 `first_weekday`, 날짜별 `days`를 반환합니다. 날짜별 항목은 `date`, `work_minutes`, 열린 근무 포함 여부 `provisional`, 업무 `logs`를 제공합니다. 월 합계는 초 단위로 합산한 뒤 분으로 변환합니다.

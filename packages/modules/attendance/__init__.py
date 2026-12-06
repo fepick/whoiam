@@ -8,6 +8,7 @@ from typing import Callable
 from packages.modules.attendance.rules import (
     DEFAULT_RULES,
     excluded_intervals,
+    excluded_seconds,
     validate_rules,
     working_seconds,
 )
@@ -273,40 +274,56 @@ class Attendance:
     def seconds(
         self, session: Json, start: datetime, end: datetime, rules: Json | None = None
     ) -> int:
+        return self._session_totals(
+            session, start, end, self.rules() if rules is None else rules, self.clock()
+        )[0]
+
+    def _session_totals(
+        self, session: Json, start: datetime, end: datetime, rules: Json, now: datetime
+    ) -> tuple[int, float]:
         left = max(moment(session["start"]), start)
-        right = min(moment(session["end"]) if session["end"] else self.clock(), end)
+        right = min(moment(session["end"]) if session["end"] else now, end)
         if right <= left:
-            return 0
-        excluded = excluded_intervals(
-            self.rules() if rules is None else rules,
+            return 0, 0.0
+        breaks, other_exclusions = excluded_intervals(
+            rules,
             left,
             right,
             session.get("overtime", False),
         )
         for interval in session["breaks"]:
-            break_left = max(moment(interval["start"]), left)
-            break_right = min(
-                moment(interval["end"]) if interval["end"] else self.clock(), right
+            breaks.append(
+                (
+                    moment(interval["start"]),
+                    moment(interval["end"]) if interval["end"] else now,
+                )
             )
-            excluded.append((break_left, break_right))
-        return working_seconds(left, right, excluded)
+        return (
+            working_seconds(left, right, breaks + other_exclusions),
+            excluded_seconds(left, right, breaks),
+        )
 
     def _daily_totals(
         self, first: date, days: int, sessions: list[Json], rules: Json
     ) -> list[Json]:
         beginning = datetime.combine(first, time.min, SEOUL)
+        now = self.clock()
         daily = []
         for offset in range(days):
             start = beginning + timedelta(days=offset)
             end = start + timedelta(days=1)
-            seconds = sum(
-                self.seconds(session, start, end, rules) for session in sessions
-            )
+            seconds = 0
+            break_seconds = 0.0
+            for session in sessions:
+                work, rest = self._session_totals(session, start, end, rules, now)
+                seconds += work
+                break_seconds += rest
             daily.append(
                 {
                     "date": start.date().isoformat(),
                     "seconds": seconds,
                     "minutes": seconds // 60,
+                    "break_minutes": int(break_seconds // 60),
                 }
             )
         return daily
@@ -340,13 +357,13 @@ class Attendance:
         daily = self._daily_totals(monday, 7, sessions, rules)
         weekly_minutes = sum(row["seconds"] for row in daily) // 60
         active = next((session for session in sessions if session["end"] is None), None)
+        current = daily[today.weekday()]
         return {
             "date": today.isoformat(),
             "week_start": monday.isoformat(),
             "daily": daily,
-            "today_minutes": next(
-                row["minutes"] for row in daily if row["date"] == today.isoformat()
-            ),
+            "today_minutes": current["minutes"],
+            "today_break_minutes": current["break_minutes"],
             "week_minutes": weekly_minutes,
             "limit_minutes": limit,
             "remaining_minutes": max(0, limit - weekly_minutes),

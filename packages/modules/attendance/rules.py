@@ -4,6 +4,8 @@ from datetime import datetime, time, timedelta
 
 from packages.platform.domain import SEOUL, DomainError, Json, fields, text
 
+Interval = tuple[datetime, datetime]
+
 #: 기존 기록의 산정 방식을 유지하다가 사용자가 명시적으로 규칙을 켠다.
 DEFAULT_RULES = {
     "enabled": False,
@@ -43,15 +45,16 @@ def validate_rules(data: Json) -> Json:
 
 def excluded_intervals(
     rules: Json, left: datetime, right: datetime, overtime: bool
-) -> list[tuple[datetime, datetime]]:
+) -> tuple[list[Interval], list[Interval]]:
     if not rules["enabled"]:
-        return []
-    intervals = []
+        return [], []
+    breaks: list[Interval] = []
+    other: list[Interval] = []
     current = left.astimezone(SEOUL).date()
     last = right.astimezone(SEOUL).date()
     while current <= last:
         if rules["early_enabled"]:
-            intervals.append(
+            other.append(
                 (
                     datetime.combine(current, time.min, SEOUL),
                     datetime.combine(
@@ -63,23 +66,22 @@ def excluded_intervals(
             if rules[f"{prefix}_enabled"] and not (
                 prefix == "preparation" and overtime
             ):
-                intervals.append(
-                    tuple(
-                        datetime.combine(
-                            current,
-                            time.fromisoformat(rules[f"{prefix}_{edge}"]),
-                            SEOUL,
-                        )
-                        for edge in ("start", "end")
+                target = breaks if prefix == "lunch" else other
+                start = time.fromisoformat(rules[f"{prefix}_start"])
+                end = time.fromisoformat(rules[f"{prefix}_end"])
+                target.append(
+                    (
+                        datetime.combine(current, start, SEOUL),
+                        datetime.combine(current, end, SEOUL),
                     )
                 )
         current += timedelta(days=1)
-    return intervals
+    return breaks, other
 
 
-def working_seconds(
-    left: datetime, right: datetime, excluded: list[tuple[datetime, datetime]]
-) -> int:
+def excluded_seconds(
+    left: datetime, right: datetime, excluded: list[Interval]
+) -> float:
     cursor = left
     deducted = 0.0
     for start, end in sorted(excluded):
@@ -87,4 +89,10 @@ def working_seconds(
         if end > start:
             deducted += (end - start).total_seconds()
             cursor = end
-    return max(0, int((right - left).total_seconds() - deducted))
+    return deducted
+
+
+def working_seconds(left: datetime, right: datetime, excluded: list[Interval]) -> int:
+    return max(
+        0, int((right - left).total_seconds() - excluded_seconds(left, right, excluded))
+    )
